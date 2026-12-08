@@ -1,0 +1,429 @@
+<title>How Metro Loads the App</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&family=Patrick+Hand&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: a stack of whiteboard frames that build up the idea; each frame is one hand-drawn SVG board plus a one-line caption. */
+:root {
+  --wb-paper: #fbfaf6; --wb-paper-2: #f0eee6; --wb-ink: #1f2430; --wb-muted: #5d6573;
+  --wb-blue: #1f5fbf; --wb-blue-soft: #dce8fb;
+  --wb-green: #1e8a4c; --wb-green-soft: #daf2e3;
+  --wb-orange: #d9700f; --wb-orange-soft: #fde8d2;
+  --wb-purple: #6b3fb5; --wb-purple-soft: #ebe1fa;
+  --wb-red: #cf2e2e; --wb-red-soft: #fbe0e0;
+  --wb-teal: #0f7f86; --wb-teal-soft: #d6f1f2;
+  --wb-yellow: #b58a00; --wb-yellow-soft: #fff3b0;
+  --wb-ink-soft: #ecebe6; --wb-muted-soft: #ecebe6;
+  --page: #eceae3; --frame-edge: #cfcabd;
+  --wb-hand: "Patrick Hand", "Comic Sans MS", "Segoe Print", cursive;
+  --wb-title: "Kalam", "Patrick Hand", "Comic Sans MS", cursive;
+  --wb-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --wb-paper: #1c2028; --wb-paper-2: #252a34; --wb-ink: #e8e6df; --wb-muted: #a3a9b5;
+    --wb-blue: #7fb0ff; --wb-blue-soft: #1f3150; --wb-green: #6fd69a; --wb-green-soft: #183826;
+    --wb-orange: #ffad5c; --wb-orange-soft: #3e2a14; --wb-purple: #c3a2ff; --wb-purple-soft: #2f2445;
+    --wb-red: #ff8080; --wb-red-soft: #432022; --wb-teal: #62d3da; --wb-teal-soft: #14373a;
+    --wb-yellow: #f2cc4d; --wb-yellow-soft: #4a3f12; --wb-ink-soft: #2a2f3a; --wb-muted-soft: #2a2f3a;
+    --page: #13161c; --frame-edge: #343a46; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --wb-paper: #1c2028; --wb-paper-2: #252a34; --wb-ink: #e8e6df; --wb-muted: #a3a9b5;
+  --wb-blue: #7fb0ff; --wb-blue-soft: #1f3150; --wb-green: #6fd69a; --wb-green-soft: #183826;
+  --wb-orange: #ffad5c; --wb-orange-soft: #3e2a14; --wb-purple: #c3a2ff; --wb-purple-soft: #2f2445;
+  --wb-red: #ff8080; --wb-red-soft: #432022; --wb-teal: #62d3da; --wb-teal-soft: #14373a;
+  --wb-yellow: #f2cc4d; --wb-yellow-soft: #4a3f12; --wb-ink-soft: #2a2f3a; --wb-muted-soft: #2a2f3a;
+  --page: #13161c; --frame-edge: #343a46; color-scheme: dark;
+}
+body { background: var(--page); color: var(--wb-ink); font-family: var(--wb-hand); font-size: 19px; line-height: 1.45; }
+.wrap { max-width: 1240px; margin: 0 auto; padding-inline: 16px; padding-block: 28px 64px; display: grid; gap: 30px; }
+.wb-hand { font-family: var(--wb-hand); }
+.wb-title { font-family: var(--wb-title); }
+.wb-mono { font-family: var(--wb-mono); }
+header { display: grid; gap: 8px; }
+h1, h2 { font-family: var(--wb-title); font-weight: 700; margin: 0; line-height: 1.15; text-wrap: balance; }
+h1 { font-size: clamp(2rem, 4vw, 2.8rem); }
+h2 { font-size: 1.55rem; }
+.answer { font-size: 1.22rem; max-width: 62ch; margin: 0; }
+nav.frames { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 2; display: flex; flex-wrap: wrap; gap: 6px; padding-block: 8px; background: var(--page); }
+nav.frames a { font-family: var(--wb-title); font-size: .95rem; text-decoration: none; color: var(--wb-ink); border: 1.5px solid var(--frame-edge); border-radius: 999px; padding: 2px 12px; background: var(--wb-paper); }
+nav.frames a:hover, nav.frames a:focus-visible { border-color: var(--wb-blue); outline: none; }
+.frame { display: grid; gap: 10px; scroll-margin-top: 60px; }
+.frame-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.frame-n { font-family: var(--wb-mono); font-size: .8rem; color: var(--wb-muted); }
+.board { background: var(--wb-paper); border: 2px solid var(--frame-edge); border-radius: 14px; box-shadow: 0 2px 0 var(--frame-edge); overflow-x: auto; }
+.board svg { display: block; width: 100%; min-width: 860px; height: auto; }
+.caption { margin: 0; max-width: 75ch; font-size: 1.08rem; }
+.caption b { font-family: var(--wb-title); }
+.details { background: var(--wb-paper); border: 2px solid var(--frame-edge); border-radius: 14px; padding: 18px 20px; display: grid; gap: 14px; }
+.details h2 { font-size: 1.35rem; }
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; min-width: 620px; font-size: 1rem; }
+th, td { text-align: left; padding: 7px 10px; border-top: 1.5px dashed var(--frame-edge); vertical-align: top; }
+thead th { border-top: 0; font-family: var(--wb-title); color: var(--wb-muted); font-weight: 700; }
+code { font-family: var(--wb-mono); font-size: .78em; background: var(--wb-paper-2); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+dl.gloss { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px 22px; margin: 0; }
+dl.gloss div { display: grid; gap: 2px; }
+dl.gloss dt { font-family: var(--wb-title); font-weight: 700; }
+dl.gloss dd { margin: 0; color: var(--wb-muted); font-size: 1rem; }
+.fine { font-size: .92rem; color: var(--wb-muted); margin: 0; }
+</style>
+
+<main class="wrap">
+  <header>
+    <h1>How Metro loads the app</h1>
+    <p class="answer">Metro is a program on your Mac that cooks your thousands of TypeScript files into one JavaScript file the phone can run. While you develop, the app orders that file from Metro every time it starts. Release builds cook it once and pack it inside the app.</p>
+  </header>
+
+  <nav class="frames" aria-label="Frames">
+    <a href="#f1">1 · The kitchen</a><a href="#f2">2 · First launch</a><a href="#f3">3 · Inside the bundle</a><a href="#f4">4 · Lazy screens</a><a href="#f5">5 · Live edits</a><a href="#f6">6 · Debug vs release</a><a href="#details">Code &amp; terms</a>
+  </nav>
+
+  <section class="frame" id="f1">
+    <div class="frame-head"><span class="frame-n">Frame 1 of 6</span><h2>The big picture: Metro is a kitchen</h2></div>
+    <div class="board"><svg viewBox="0 0 1200 700" id="b1" role="img" aria-label="The simulator app orders a bundle from the Metro dev server; Metro finds, converts and joins your files using its recipe (metro.config.js) and its cache; Watchman tells it about file changes; it sends back one JS file and live updates."></svg></div>
+    <p class="caption">The app is the customer and orders by URL. Metro is the kitchen: it <b>finds</b> the ingredients (your files), <b>cooks</b> each one, and <b>plates</b> them into one dish (the bundle). The recipe book is read once, when the kitchen opens.</p>
+  </section>
+
+  <section class="frame" id="f2">
+    <div class="frame-head"><span class="frame-n">Frame 2 of 6</span><h2>First launch, step by step</h2></div>
+    <div class="board"><svg viewBox="0 0 1200 600" id="b2" role="img" aria-label="Six steps: start Metro, the app requests index.bundle, Metro finds every import, converts each file, joins them into a 35.8 MB bundle, and Hermes runs it."></svg></div>
+    <p class="caption">This all happens between pressing ▶ in Xcode and seeing the first screen. Step 5 is the progress bar in your terminal: <code>BUNDLE ./index.js 100% (5706/5706)</code>.</p>
+  </section>
+
+  <section class="frame" id="f3">
+    <div class="frame-head"><span class="frame-n">Frame 3 of 6</span><h2>Inside the bundle Metro sends</h2></div>
+    <div class="board"><svg viewBox="0 0 1200 660" id="b3" role="img" aria-label="The main bundle file drawn as a stack: a setup block with the Sentry ID, 5,706 wrapped modules, start lines, and a footer. Three real examples show how find, convert and join produce it."></svg></div>
+    <p class="caption">The real 35.8 MB file, top to bottom. The setup block runs once. Your files are only <b>stored</b> as <code>__d(…, id)</code> until <code>__r(0)</code> starts <code>index.js</code>.</p>
+  </section>
+
+  <section class="frame" id="f4">
+    <div class="frame-head"><span class="frame-n">Frame 4 of 6</span><h2>Lazy screens are a second order</h2></div>
+    <div class="board"><svg viewBox="0 0 1200 660" id="b4" role="img" aria-label="Sequence: the app gets the main file; when RootNavigator shows AppNavigator, React.lazy sends a second request with modulesOnly=true; Metro sends 50.5 MB without the setup block; the app skips 5,508 modules it already has."></svg></div>
+    <p class="caption">Screens wrapped in <code>React.lazy</code> aren't in the first dish. When one is first shown, the app places a second order marked <code>modulesOnly=true</code>, meaning "no setup block, it already ran". That missing block is where Sentry's check failed today.</p>
+  </section>
+
+  <section class="frame" id="f5">
+    <div class="frame-head"><span class="frame-n">Frame 5 of 6</span><h2>Live edits, and the one file that isn't live</h2></div>
+    <div class="board"><svg viewBox="0 0 1200 500" id="b5" role="img" aria-label="Saving a source file: Watchman notices, Metro re-converts one file and pushes it over a WebSocket, Fast Refresh swaps it in. Editing metro.config.js is not picked up until Metro restarts."></svg></div>
+    <p class="caption">Code files update in about a second. <code>metro.config.js</code> is the recipe book, and the kitchen only reads it when it opens, so editing it means restarting Metro (Ctrl+C, then start again). Pressing <b>r</b> only reloads the app.</p>
+  </section>
+
+  <section class="frame" id="f6">
+    <div class="frame-head"><span class="frame-n">Frame 6 of 6</span><h2>Debug vs release</h2></div>
+    <div class="board"><svg viewBox="0 0 1200 620" id="b6" role="img" aria-label="Debug: the simulator downloads JS from Metro over the network, with lazy screens and live edits. Release: the Xcode build phase runs Metro once to make main.jsbundle including every screen, Hermes compiles it, it ships in the app, and the source map goes to Sentry."></svg></div>
+    <p class="caption">Same Xcode build phase, two behaviours. Release builds never talk to Metro, so Metro-only bugs like today's can't reach users.</p>
+  </section>
+
+  <section class="details" id="details">
+    <h2>Where it lives in your code</h2>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Part</th><th>File</th><th>What you'd change</th></tr></thead>
+      <tbody>
+        <tr><td>Recipe book</td><td><code>metro.config.js</code></td><td>File types, polyfills, resolver, Sentry wrapper. Restart Metro after editing.</td></tr>
+        <tr><td>Import shortcuts</td><td><code>babel.config.js</code>, <code>tsconfig.base.json</code></td><td><code>navigation/…</code>, <code>@myorg/*</code></td></tr>
+        <tr><td>The order (URL)</td><td><code>ios/MyApp/AppDelegate.swift</code></td><td>Where the app looks for its JS</td></tr>
+        <tr><td>Lazy screens</td><td><code>src/navigation/RootNavigator.tsx:40–50</code></td><td>What's fetched separately in dev</td></tr>
+        <tr><td>Release cooking</td><td>Xcode "Bundle React Native code" phase</td><td>Debug skip, Sentry upload, <code>FORCE_BUNDLING</code></td></tr>
+        <tr><td><code>__d</code> / <code>__r</code></td><td><code>node_modules/metro-runtime/src/polyfills/require.js</code></td><td>Read-only: the module system in the setup block</td></tr>
+      </tbody>
+    </table></div>
+    <h2>Terms</h2>
+    <dl class="gloss">
+      <div><dt>Bundle</dt><dd>One JS file holding many source files joined together.</dd></div>
+      <div><dt>Module</dt><dd>One converted source file, stored as <code>__d(…, id)</code>.</dd></div>
+      <div><dt>Find (resolve)</dt><dd>Working out which real file an <code>import</code> name points to.</dd></div>
+      <div><dt>Convert (transform)</dt><dd>Babel turning TS/JSX into plain JS, one file at a time.</dd></div>
+      <div><dt>Join (serialize)</dt><dd>Writing all modules out as one file, in order.</dd></div>
+      <div><dt>Setup block</dt><dd>Code at the top of the main bundle: globals plus the module system. Runs once.</dd></div>
+      <div><dt>Lazy screen file</dt><dd>A dev-only bundle for an <code>import()</code>, sent with <code>modulesOnly=true</code>.</dd></div>
+      <div><dt>Watchman</dt><dd>A file watcher that tells Metro what changed.</dd></div>
+      <div><dt>Fast Refresh</dt><dd>Swapping a changed module into the running app, keeping its state.</dd></div>
+      <div><dt>Hermes</dt><dd>The JavaScript engine inside the app.</dd></div>
+      <div><dt>Source map</dt><dd>A lookup table from bundle positions back to your files and lines.</dd></div>
+      <div><dt>Debug ID</dt><dd>Sentry's stamp that matches a release bundle to its source map.</dd></div>
+    </dl>
+    <p class="fine">Numbers were captured on 26 Nov from the Metro running on this Mac (started 14:18): bundle sizes and module counts from the responses, and the overlap by comparing module IDs. Not checked: when exactly Hermes compiles bytecode in the release build. It comes from <code>hermes_enabled =&gt; true</code> in the Podfile and the standard React Native script.</p>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/roughjs@4.6.6/bundled/rough.js"></script>
+<script src="whiteboard-kit.js"></script>
+<script>
+WB.revealFrames('.frame');
+
+/* Frame 1 — the kitchen. Each step adds one actor and the thing that travels to or from it. */
+WB.board(document.getElementById('b1'), function (b) {
+  b.note(30, 26, 330, 150, { title: 'Think of it like a kitchen', body: 'The app orders code by URL.\nMetro cooks your files into\none dish and serves it.', rotate: -2.5 });
+
+  b.step(1, 'The app (the customer) orders its code by URL.');
+  b.icon('phone', 150, 330, 150, { color: 'teal' });
+  b.icon('chip', 150, 345, 48, { color: 'teal' });
+  b.text(150, 445, 'Simulator app', { size: 25, weight: 700 });
+  b.text(150, 470, 'the customer', { size: 19, color: 'muted' });
+  var order = b.arrow(232, 290, 418, 290, { label: '① order: GET index.bundle', curve: 30, color: 'ink' });
+  b.token(order, { label: 'GET', color: 'teal' });
+
+  b.step(2, 'Metro (the kitchen) finds, cooks and plates your files.');
+  b.box(420, 170, 360, 360, { color: 'blue' });
+  b.text(600, 210, 'Metro dev server', { size: 28, font: 'title', color: 'blue' });
+  b.text(600, 236, 'localhost:8081 · the kitchen', { size: 15, font: 'mono', color: 'muted' });
+  [['search', '1  find the files', 'resolve'], ['gear', '2  cook each one', 'transform · 12 workers'], ['book', '3  plate into one dish', 'serialize']].forEach(function (s, i) {
+    var y = 262 + i * 86;
+    b.box(446, y, 308, 70, { color: 'blue', fill: 'paper' });
+    b.icon(s[0], 486, y + 35, 38, { color: 'blue' });
+    b.text(520, y + 32, s[1], { size: 21, anchor: 'start', weight: 700 });
+    b.text(520, y + 55, s[2], { size: 16, anchor: 'start', color: 'muted' });
+  });
+  b.icon('files', 1010, 110, 70, { color: 'orange' });
+  b.text(1010, 175, 'Your code', { size: 23, weight: 700 });
+  b.text(1010, 198, 'apps/  libs/  node_modules/', { size: 14, font: 'mono', color: 'muted' });
+  var reads = b.arrow(962, 130, 782, 220, { label: 'reads', curve: 10, color: 'orange' });
+  b.token(reads, { label: '.tsx', color: 'orange', dur: 1300 });
+
+  b.step(3, 'The recipe book is read once, when the kitchen opens.');
+  b.icon('gear', 1010, 300, 62, { color: 'purple' });
+  b.text(1010, 358, 'metro.config.js', { size: 21, weight: 700, font: 'mono' });
+  b.text(1010, 382, 'the recipe book', { size: 18, color: 'muted' });
+  var recipe = b.arrow(966, 300, 782, 300, { label: 'read once, at start', color: 'purple' });
+  b.token(recipe, { color: 'purple' });
+
+  b.step(4, 'Cooked files are saved, so the next start is faster.');
+  b.icon('db', 1010, 490, 64, { color: 'green' });
+  b.text(1010, 552, 'metro-cache', { size: 22, weight: 700 });
+  b.text(1010, 575, 'cooked ingredients · 190 MB', { size: 17, color: 'muted' });
+  var save = b.arrow(782, 440, 962, 488, { label: 'save / reuse', both: true, color: 'green', curve: -10 });
+  b.token(save, { color: 'green' });
+
+  b.step(5, 'Back comes one JS file: the dish.');
+  var dish = b.arrow(418, 380, 232, 380, { label: '② one JS file (the dish)', curve: 30, labelDy: 26 });
+  b.token(dish, { label: '35.8 MB', color: 'blue', dur: 1800 });
+
+  b.step(6, 'Watchman shouts when a file changes; Metro pushes a live update.');
+  b.icon('eye', 600, 610, 64, { color: 'red' });
+  b.text(680, 605, 'Watchman', { size: 22, weight: 700, anchor: 'start' });
+  b.text(680, 628, 'watches your files', { size: 17, color: 'muted', anchor: 'start' });
+  var changed = b.arrow(600, 576, 600, 532, { label: '"file changed!"', labelDx: 80, labelDy: 10, color: 'red' });
+  var live = b.arrow(418, 480, 232, 450, { label: 'live updates', curve: 20, dashed: true, color: 'blue', labelDy: 26 });
+  b.token(changed, { color: 'red', dur: 700, gap: 1600 });
+  b.token(live, { color: 'blue', delay: 700, gap: 900 });
+  b.legend(36, 600, [{ color: 'blue', label: 'only runs while you develop' }, { color: 'blue', label: 'live update (WebSocket)', dashed: true }]);
+}, { seed: 3 });
+
+/* Frame 2 — first launch: one step per station, a token carries the work along. */
+WB.board(document.getElementById('b2'), function (b) {
+  var steps = [
+    { icon: 'terminal', c: 'ink', t: 'You start\nMetro', s: 'reads the recipe\nbook once', m: 'react-native start', cap: 'You start Metro. It reads metro.config.js once.' },
+    { icon: 'phone', c: 'teal', t: 'App orders\nits code', s: 'AppDelegate\n.bundleURL()', m: 'GET /index.bundle', cap: 'The app asks Metro for index.bundle.' },
+    { icon: 'search', c: 'blue', t: 'Find every\nimport', s: 'stops at import()\nbecause lazy=true', m: 'index.js → …', cap: 'Metro follows every import from index.js.' },
+    { icon: 'gear', c: 'blue', t: 'Cook each\nfile', s: 'Babel · 12 workers\ncache skips repeats', m: 'TS/JSX → JS', cap: 'Babel turns each TS/JSX file into plain JS.' },
+    { icon: 'book', c: 'blue', t: 'Plate into\none file', s: 'setup + 5,706\nmodules + start line', m: '35.8 MB', cap: 'All 5,706 modules are joined into one 35.8 MB file.' },
+    { icon: 'chip', c: 'teal', t: 'Hermes\nruns it', s: 'index.js → App\n→ RootNavigator', m: '__r(0)', cap: 'Hermes runs the file and your first screen appears.' }
+  ];
+  var gap = 193, x0 = 115, tokens = ['', 'GET', 'import', '.tsx', '.js', '35.8 MB'];
+  steps.forEach(function (s, i) {
+    var cx = x0 + i * gap;
+    b.step(i + 1, s.cap);
+    if (i > 0) {
+      var a = b.arrow(cx - gap + 52, 150, cx - 52, 150, { curve: -18, color: 'muted', width: 2 });
+      b.token(a, { label: tokens[i], color: s.c === 'ink' ? 'muted' : s.c, dur: 1200 });
+    }
+    b.badge(i + 1, cx, 60, { color: s.c === 'ink' ? 'muted' : s.c });
+    b.icon(s.icon, cx, 150, s.icon === 'phone' ? 96 : 76, { color: s.c });
+    b.text(cx, 236, s.t, { size: 23, weight: 700 });
+    b.text(cx, 300, s.s, { size: 16, color: 'muted' });
+    b.box(cx - 84, 356, 168, 40, { color: s.c, fill: 'paper-2', strokeWidth: 1.4 });
+    b.text(cx, 382, s.m, { size: 13, font: 'mono' });
+    if (i === 2) {
+      b.text(120, 470, 'Same 3 kitchen\nstations as frame 1', { size: 18, color: 'blue', anchor: 'middle' });
+      b.arrow(190, 470, 400, 300, { color: 'blue', curve: -40, width: 1.6, dashed: true });
+    }
+    if (i === 4) {
+      b.code(330, 448, 560, ['$ react-native start', 'BUNDLE  ./index.js  ██████████████ 100.0% (5706/5706)']);
+      b.callout(1010, 500, 'what you see!', 885, 512, { color: 'red', curve: -20 });
+      b.arrow(886, 448, 905, 400, { color: 'red', curve: 10, width: 1.6 });
+      b.pulse(cx, 376, 200, { h: 64, color: 'red' });
+    }
+  });
+}, { seed: 5 });
+
+/* Frame 3 — anatomy: build the file top to bottom, then show where each part comes from. */
+WB.board(document.getElementById('b3'), function (b) {
+  var x = 70, w = 520;
+  b.text(x + w / 2, 40, 'index.bundle  (35.8 MB)', { size: 24, font: 'title' });
+  b.step(1, 'On top: a setup block that runs once.');
+  b.box(x, 60, w, 92, { color: 'green' });
+  b.text(x + 20, 92, 'Setup block — runs once', { size: 22, weight: 700, anchor: 'start' });
+  b.text(x + 20, 120, 'var __DEV__=true, process=… · module system', { size: 13, font: 'mono', anchor: 'start' });
+  b.text(x + 20, 141, 'var _sentryDebugIds … "sentry-dbid-…"', { size: 13, font: 'mono', anchor: 'start', color: 'green' });
+  b.step(2, 'Then every file, stored as __d(…) but not run yet.');
+  var my = 166;
+  b.box(x, my, w, 300, { color: 'ink', fill: 'paper' });
+  b.text(x + 20, my + 32, 'Your files, stored but not run yet', { size: 22, weight: 700, anchor: 'start' });
+  var tiles = ['__d(…, 0)  index.js', '__d(…, 652)  RootNavigator', '__d(…, 653)', '__d(…, 667)', '__d(…, 1203)', '__d(…, 2532)'];
+  tiles.forEach(function (t, i) {
+    var tx = x + 20 + (i % 2) * 250, ty = my + 56 + Math.floor(i / 2) * 62;
+    b.rect(tx, ty, 230, 44, { color: i === 1 ? 'orange' : 'muted', fill: i === 1 ? 'soft' : 'paper-2', strokeWidth: 1.4, roughness: 0.8 });
+    b.text(tx + 12, ty + 28, t, { size: 13, font: 'mono', anchor: 'start' });
+  });
+  b.text(x + w / 2, my + 276, '… 5,706 modules in total', { size: 19, color: 'muted' });
+  b.step(3, 'At the bottom: __r(0) starts index.js, then the footer.');
+  b.box(x, 480, w, 70, { color: 'blue' });
+  b.text(x + 20, 512, 'Start lines', { size: 22, weight: 700, anchor: 'start' });
+  b.text(x + 20, 536, '__r(121);  __r(0);   → run index.js', { size: 13, font: 'mono', anchor: 'start' });
+  b.box(x, 562, w, 70, { color: 'muted', fill: 'paper-2' });
+  b.text(x + 20, 592, 'Footer', { size: 20, weight: 700, anchor: 'start' });
+  b.text(x + 20, 615, '//# debugId=…  //# sourceMappingURL=…/index.map', { size: 12, font: 'mono', anchor: 'start' });
+  b.pulse(x + 165, 531, 330, { h: 46, color: 'blue' });
+  var rx = 690;
+  [
+    { n: 1, t: 'Find', c: 'blue', a: "'@myorg/components/…'", z: '→ packages/components/src/…', cap: 'Find: an import name becomes a real path.' },
+    { n: 2, t: 'Cook', c: 'blue', a: "import('./navigators/AppNavigator')", z: '→ asyncRequire(_dependencyMap[11], …)', cap: 'Cook: TS/JSX becomes plain JS.' },
+    { n: 3, t: 'Plate', c: 'orange', a: 'RootNavigator.tsx', z: '→ __d(function(…){…}, 652, […])', cap: 'Plate: each file is wrapped as __d(…, id) and lands in the stack.' }
+  ].forEach(function (s, i) {
+    var y = 80 + i * 170;
+    b.step(4 + i, s.cap);
+    b.badge(s.n, rx, y + 10, { color: s.c });
+    b.text(rx + 30, y + 18, s.t, { size: 26, font: 'title', anchor: 'start', color: s.c });
+    b.code(rx - 18, y + 36, 480, [s.a, s.z]);
+    if (i === 2) {
+      var lands = b.arrow(690, 470, 580, 250, { color: 'orange', curve: 40, label: 'lands here', labelDx: -10 });
+      b.token(lands, { label: '__d(…, 652)', color: 'orange', dur: 1400 });
+      b.note(900, 560, 270, 80, { title: 'Key idea', body: '__d stores · __r runs', rotate: 2, bodySize: 18 });
+    }
+  });
+}, { seed: 9 });
+
+/* Frame 4 — lazy screens: a sequence, one message per step. */
+WB.board(document.getElementById('b4'), function (b) {
+  var ax = 150, mx = 590;
+  b.icon('phone', ax, 60, 70, { color: 'teal' });
+  b.text(ax, 118, 'App (Hermes)', { size: 22, weight: 700 });
+  b.icon('server', mx, 60, 60, { color: 'blue' });
+  b.text(mx, 118, 'Metro', { size: 22, weight: 700 });
+  b.line(ax, 132, ax, 640, { color: 'muted', dashed: true, strokeWidth: 1.6 });
+  b.line(mx, 132, mx, 640, { color: 'muted', dashed: true, strokeWidth: 1.6 });
+
+  b.step(1, 'The app orders the main file.');
+  b.token(b.arrow(ax + 6, 170, mx - 6, 170, { label: 'GET /index.bundle', labelFont: 'hand' }), { label: 'GET', color: 'teal' });
+  b.step(2, 'The main file comes back, setup block included.');
+  b.token(b.arrow(mx - 6, 220, ax + 6, 220, { label: 'main file · 35.8 MB · with setup block', color: 'green' }), { label: '35.8 MB', color: 'green' });
+  b.step(3, 'You open a screen wrapped in React.lazy.');
+  b.box(ax - 120, 250, 330, 78, { color: 'teal', fill: 'soft' });
+  b.text(ax + 45, 280, 'RootNavigator shows AppNavigator', { size: 18 });
+  b.text(ax + 45, 306, 'React.lazy → import()', { size: 15, font: 'mono' });
+  b.step(4, 'The app places a second order, marked modulesOnly=true.');
+  b.token(b.arrow(ax + 6, 362, mx - 6, 362, { label: 'GET /…/AppNavigator.bundle?modulesOnly=true', color: 'orange', labelSize: 16 }), { label: 'modulesOnly', color: 'orange' });
+  b.step(5, 'Metro cooks it the same way, but leaves the setup block out.');
+  b.box(mx - 165, 392, 330, 78, { color: 'blue', fill: 'soft' });
+  b.text(mx, 422, 'same find → cook → plate', { size: 19 });
+  b.text(mx, 448, 'but NO setup block', { size: 19, weight: 700, color: 'red' });
+  b.pulse(mx, 444, 230, { h: 40 });
+  b.step(6, 'The lazy file arrives; the app skips modules it already has.');
+  b.token(b.arrow(mx - 6, 502, ax + 6, 502, { label: '50.5 MB · 8,852 modules', color: 'orange' }), { label: '50.5 MB', color: 'orange' });
+  b.box(ax - 120, 530, 330, 84, { color: 'green', fill: 'soft' });
+  b.tick(ax - 88, 572, 13);
+  b.text(ax + 60, 562, 'define() skips the 5,508', { size: 18 });
+  b.text(ax + 60, 588, 'it already has', { size: 18 });
+  b.step(7, 'No setup block meant no Sentry ID, so Sentry crashed.');
+  var cx = 870;
+  b.text(cx + 140, 60, 'Same kind of file, different top', { size: 22, font: 'title' });
+  [['Main file', 0, true], ['Lazy screen file', 1, false]].forEach(function (d) {
+    var x = cx + d[1] * 160, y = 90;
+    b.text(x + 60, y + 18, d[0], { size: 19, weight: 700 });
+    if (d[2]) b.rect(x, y + 32, 120, 54, { color: 'green', fill: 'soft' });
+    else { b.rect(x, y + 32, 120, 54, { color: 'red', dashed: true, strokeWidth: 1.6 }); b.cross(x + 60, y + 59, 18); }
+    b.text(x + 60, y + 64, 'setup', { size: 16, color: d[2] ? 'ink' : 'red' });
+    b.rect(x, y + 92, 120, 170, { color: 'muted', fill: 'paper-2' });
+    b.text(x + 60, y + 180, '__d(…)\n__d(…)\n…', { size: 14, font: 'mono' });
+  });
+  b.icon('warn', 900, 430, 56, { color: 'red' });
+  b.text(940, 420, 'Sentry looked for its ID', { size: 19, anchor: 'start', color: 'red', weight: 700 });
+  b.text(940, 446, 'in the setup block → crash', { size: 19, anchor: 'start', color: 'red' });
+  b.arrow(1175, 400, 1160, 150, { color: 'red', curve: 24, width: 1.6 });
+  b.pulse(1090, 149, 150, { h: 74 });
+  b.step(8, 'The fix: skip Sentry for modulesOnly files.');
+  b.text(940, 486, 'Fixed: skip Sentry for', { size: 18, anchor: 'start', color: 'green', weight: 700 });
+  b.text(940, 510, 'modulesOnly files', { size: 18, anchor: 'start', color: 'green' });
+}, { seed: 21 });
+
+/* Frame 5 — live edits: the change travels down the chain; the phone swaps old code for new. */
+WB.board(document.getElementById('b5'), function (b) {
+  var y = 120;
+  var chain = [
+    { i: 'person', c: 'ink', t: 'You save', s: 'Button.tsx', cap: 'You save Button.tsx.' },
+    { i: 'eye', c: 'red', t: 'Watchman', s: '"it changed!"', cap: 'Watchman notices the file changed.' },
+    { i: 'gear', c: 'blue', t: 'Metro', s: 're-cooks 1 file', cap: 'Metro re-cooks only that one file.' },
+    { i: 'bolt', c: 'orange', t: 'WebSocket', s: 'push the module', cap: 'Metro pushes the new module over a WebSocket.' }
+  ];
+  chain.forEach(function (n, i) {
+    var cx = 120 + i * 240;
+    b.step(i + 1, n.cap);
+    if (i > 0) b.token(b.arrow(cx - 190, y, cx - 50, y, { curve: -16, color: 'muted' }), { label: i === 1 ? 'save' : i === 2 ? 'path' : 'module', color: n.c, dur: 1100 });
+    b.icon(n.i, cx, y, 70, { color: n.c });
+    b.text(cx, y + 80, n.t, { size: 23, weight: 700 });
+    b.text(cx, y + 106, n.s, { size: 17, color: 'muted' });
+  });
+  // The phone is on the board from step 1 with the old code, and swaps to the new code at step 5.
+  b.step(1, null, { until: 5 });
+  b.icon('phone', 1080, y, 90, { color: 'muted' });
+  b.text(1080, y + 80, 'App', { size: 23, weight: 700, color: 'muted' });
+  b.text(1080, y + 106, 'old Button', { size: 17, color: 'muted' });
+  b.step(5, 'Fast Refresh swaps it in: same screen, new code, about 1 second.');
+  b.token(b.arrow(890, y, 1030, y, { curve: -16, color: 'muted' }), { label: 'module', color: 'teal', dur: 1100 });
+  b.icon('phone', 1080, y, 90, { color: 'teal' });
+  b.text(1080, y + 80, 'Fast Refresh', { size: 23, weight: 700 });
+  b.text(1080, y + 106, 'new Button, same screen', { size: 17, color: 'green' });
+  b.text(600, 40, '≈ 1 second, no restart', { size: 22, font: 'title', color: 'green' });
+  b.pulse(1080, y, 130, { color: 'green' });
+  b.step(6, 'Except metro.config.js: Metro only reads it at start.');
+  b.line(40, 290, 1160, 290, { color: 'muted', dashed: true, strokeWidth: 1.4 });
+  b.icon('gear', 130, 380, 64, { color: 'purple' });
+  b.text(130, 450, 'metro.config.js', { size: 18, font: 'mono', weight: 700 });
+  b.arrow(185, 380, 380, 380, { color: 'red', label: 'edit it' });
+  b.cross(430, 380, 22);
+  b.text(560, 372, 'not picked up', { size: 24, color: 'red', weight: 700 });
+  b.text(560, 400, 'read only when Metro starts', { size: 18, color: 'muted' });
+  b.step(7, 'So restart Metro after editing it.');
+  b.note(760, 320, 380, 140, { title: 'Do this instead', body: 'Ctrl+C in the Metro terminal,\nthen start it again.\n(pressing r only reloads the app)', rotate: 1.5, color: 'yellow' });
+}, { seed: 13 });
+
+/* Frame 6 — debug vs release: one side per step, the release chain carries the bundle down. */
+WB.board(document.getElementById('b6'), function (b) {
+  b.line(600, 30, 600, 600, { color: 'muted', dashed: true, strokeWidth: 2 });
+  b.text(300, 50, 'Debug · you, simulator', { size: 28, font: 'title', color: 'blue' });
+  b.text(900, 50, 'Release · fastlane / CI', { size: 28, font: 'title', color: 'orange' });
+  b.step(1, 'Debug: the app downloads its JS from Metro at every launch.');
+  b.icon('phone', 130, 200, 120, { color: 'teal' });
+  b.icon('server', 450, 200, 90, { color: 'blue' });
+  b.text(450, 272, 'Metro', { size: 22, weight: 700 });
+  b.token(b.arrow(190, 175, 395, 175, { label: 'GET bundle', curve: 16 }), { label: 'GET', color: 'teal', dur: 1200 });
+  b.token(b.arrow(395, 230, 190, 230, { label: 'JS over the network', curve: 16, labelDy: 26, color: 'blue' }), { label: 'JS', color: 'blue', dur: 1200, delay: 1300 });
+  [['Build phase sees Debug → SKIP_BUNDLING=1', 'blue'], ['JS downloaded at every launch', 'ink'], ['Lazy screens = extra downloads', 'ink'], ['Live edits (frame 5)', 'ink'], ['Nothing sent to Sentry', 'muted']].forEach(function (r, i) {
+    b.badge(i + 1, 60, 352 + i * 50, { color: 'blue', size: 28, textSize: 15 });
+    b.text(86, 358 + i * 50, r[0], { size: 19, anchor: 'start', color: r[1] });
+  });
+  b.step(2, 'Release: Metro runs once at build time and the file ships inside the app.');
+  var steps = [
+    { i: 'hammer', t: 'Xcode build phase', s: 'sentry-xcode.sh → react-native-xcode.sh' },
+    { i: 'gear', t: 'Metro runs once', s: 'a command, not a server · lazy off' },
+    { i: 'book', t: 'main.jsbundle', s: 'everything, incl. every lazy screen' },
+    { i: 'chip', t: 'Hermes bytecode', s: 'pre-compiled for speed' },
+    { i: 'package', t: 'Ships inside the app', s: 'no Metro, no network' }
+  ];
+  steps.forEach(function (s, i) {
+    var yy = 110 + i * 92;
+    b.icon(s.i, 680, yy + 20, 48, { color: 'orange' });
+    b.text(724, yy + 18, s.t, { size: 22, weight: 700, anchor: 'start' });
+    b.text(724, yy + 42, s.s, { size: 16, anchor: 'start', color: 'muted' });
+    if (i < steps.length - 1) b.arrow(680, yy + 50, 680, yy + 86, { color: 'orange', width: 1.8 });
+  });
+  b.token([[640, 130], [640, 498]], { color: 'orange', dur: 2600 });
+  b.step(3, 'The source map goes to Sentry, so crashes point at your code.');
+  b.icon('cloud', 1090, 330, 90, { color: 'purple' });
+  b.text(1090, 395, 'Sentry', { size: 21, weight: 700 });
+  b.text(1090, 418, 'source map + Debug ID', { size: 15, color: 'muted' });
+  b.token(b.arrow(960, 300, 1040, 325, { color: 'purple', curve: -14, width: 1.8 }), { color: 'purple', dur: 900 });
+}, { seed: 17 });
+</script>

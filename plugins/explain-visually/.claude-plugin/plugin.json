@@ -1,0 +1,8 @@
+{
+  "name": "explain-visually",
+  "version": "1.0.0",
+  "description": "Explain how something works as animated hand-drawn whiteboard frames, published as an HTML page.",
+  "author": { "name": "syzous" },
+  "repository": "https://github.com/syzous/explain-visually",
+  "license": "MIT"
+}

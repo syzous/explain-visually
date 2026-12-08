@@ -1,0 +1,16 @@
+{
+  "name": "explain-visually",
+  "owner": {
+    "name": "syzous"
+  },
+  "metadata": {
+    "description": "Animated whiteboard explainers for Claude Code."
+  },
+  "plugins": [
+    {
+      "name": "explain-visually",
+      "source": "./plugins/explain-visually",
+      "description": "Explain how something works as animated hand-drawn whiteboard frames, published as an HTML page."
+    }
+  ]
+}
